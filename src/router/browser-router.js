@@ -49,8 +49,22 @@ export class Router extends BaseRouter {
 
 		if (!response.ok) throw new Error('Could not load view')
 
-		/** @type {{view: string, data: unknown}} */
-		const { view, data } = await response.json()
+		/** @type {{view: string, requests: Record<string, string>}} */
+		const { view, requests } = await response.json()
+
+		// The server sends the responses fetched by the load function, instead of the loaded data.
+		// The load function then runs here with them, so that the data is parsed with its shapes,
+		// just like when the page is loaded.
+		this.setRequestCache(requests)
+		let data
+		try {
+			data = await this.loadRoute()
+		} finally {
+			this.clearRequestCache()
+		}
+
+		// A new navigation has taken over
+		if (signal.aborted) return
 
 		this.#clearOutlet(outlet, leavingEntry)
 
@@ -144,11 +158,15 @@ export class Router extends BaseRouter {
 				return
 			}
 
+			const destination = new URL(event.destination.url)
+
+			// Only update the state when the navigation is handled here.
+			// Otherwise the browser might stay on the page, for instance for a download.
+			if (!this.resolve(destination)) return
+
 			const previousRoute = this.route
 
-			this.resolveAndUpdate(new URL(event.destination.url))
-
-			if (!this.route) return
+			this.resolveAndUpdate(destination)
 
 			const leavingEntry = navigation.currentEntry
 

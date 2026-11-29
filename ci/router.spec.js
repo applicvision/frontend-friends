@@ -95,10 +95,13 @@ test.describe('Server side rendering', () => {
 		const response = await request.get(`${base}/_ff-router/view/books?params={}&query=sort%3Dtitle&parent=books`)
 		expect(response.status()).toBe(200)
 
-		const { view, data } = await response.json()
+		// The responses fetched by the load function are sent, and the browser runs the load function with them
+		const { view, requests } = await response.json()
 		expect(view).toContain('<ff-island src="islands/book-list.js"></ff-island>')
 		expect(view).not.toContain('hydratable')
-		expect(data.map((/** @type {{title: string}} */ book) => book.title)).toEqual([
+		expect(Object.keys(requests)).toEqual(['/api/books?sort=title'])
+		const books = JSON.parse(requests['/api/books?sort=title'])
+		expect(books.map((/** @type {{title: string}} */ book) => book.title)).toEqual([
 			'Dracula', 'Frankenstein', 'Middlemarch', 'Moby-Dick', 'Pride and Prejudice', 'The Count of Monte Cristo'
 		])
 	})
@@ -327,6 +330,51 @@ test.describe('Client side navigation', () => {
 		await expect(page).toHaveURL(`${base}/about`)
 		await expect(page.getByRole('heading', { name: 'About' })).toBeVisible()
 		expect(requests.documents.map(url => url.pathname)).toEqual(['/about'])
+	})
+
+	test('parses the data of a new route with the shapes of the load function', async ({ page }) => {
+		await page.goto(`${base}/about`)
+		await waitForHydration(page)
+
+		const requests = trackRequests(page)
+		await page.evaluate(() => navigation.navigate('/books/2').finished)
+		await expect(page.getByRole('heading', { name: 'Frankenstein' })).toBeVisible()
+
+		const isBook = await page.evaluate(async () => {
+			const { router } = await import('/_ff-router/resource/router.js')
+			const { Book } = await import('/_ff-router/resource/book.js')
+			return router.dataFor('books/:id') instanceof Book
+		})
+		expect(isBook).toBe(true)
+
+		// The data comes with the view, so nothing else is fetched
+		expect(requests.views).toHaveLength(1)
+		expect(requests.api).toHaveLength(0)
+	})
+
+	test('keeps the route when the browser handles a navigation without leaving the page', async ({ page }) => {
+		await page.goto(`${base}/books/2`)
+		await waitForHydration(page)
+
+		// A URL which is not a route, and which responds with a download, so the page stays
+		await page.route('**/export.csv', route => route.fulfill({
+			body: 'title\nFrankenstein\n',
+			headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename=export.csv' }
+		}))
+		await page.evaluate(() => {
+			document.querySelector('main')?.insertAdjacentHTML('beforeend', '<a href="/export.csv">Export</a>')
+		})
+
+		const download = page.waitForEvent('download')
+		await page.getByRole('link', { name: 'Export' }).click()
+		await download
+
+		await expect(page).toHaveURL(`${base}/books/2`)
+		const routerState = await page.evaluate(async () => {
+			const { router } = await import('/_ff-router/resource/router.js')
+			return { path: router.route?.path, params: router.params }
+		})
+		expect(routerState).toEqual({ path: 'books/:id', params: { id: '2' } })
 	})
 
 	test('same route navigation only reloads data', async ({ page }) => {
