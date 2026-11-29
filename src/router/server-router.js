@@ -290,14 +290,16 @@ export class Router extends BaseRouter {
 							/** @type {Record<string, string>} */
 							const requestData = {}
 
-							const [viewHtml, data] = await Promise.all([
+							// The data itself is not sent. The browser runs the load function with the
+							// responses fetched here, so that the data is parsed with the route's shapes.
+							const [viewHtml] = await Promise.all([
 								this.loadView(route, stopAtRoute),
 								this.loadRoute({ route, params, query }, request, requestData)
 							])
 
 							const responseObject = {
 								view: viewHtml,
-								data
+								requests: requestData
 							}
 
 							return response
