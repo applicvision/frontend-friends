@@ -329,6 +329,31 @@ test.describe('Client side navigation', () => {
 		expect(requests.documents.map(url => url.pathname)).toEqual(['/about'])
 	})
 
+	test('keeps the route when the browser handles a navigation without leaving the page', async ({ page }) => {
+		await page.goto(`${base}/books/2`)
+		await waitForHydration(page)
+
+		// A URL which is not a route, and which responds with a download, so the page stays
+		await page.route('**/export.csv', route => route.fulfill({
+			body: 'title\nFrankenstein\n',
+			headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename=export.csv' }
+		}))
+		await page.evaluate(() => {
+			document.querySelector('main')?.insertAdjacentHTML('beforeend', '<a href="/export.csv">Export</a>')
+		})
+
+		const download = page.waitForEvent('download')
+		await page.getByRole('link', { name: 'Export' }).click()
+		await download
+
+		await expect(page).toHaveURL(`${base}/books/2`)
+		const routerState = await page.evaluate(async () => {
+			const { router } = await import('/_ff-router/resource/router.js')
+			return { path: router.route?.path, params: router.params }
+		})
+		expect(routerState).toEqual({ path: 'books/:id', params: { id: '2' } })
+	})
+
 	test('same route navigation only reloads data', async ({ page }) => {
 		await page.goto(`${base}/books/1`)
 		await waitForHydration(page)

@@ -144,11 +144,15 @@ export class Router extends BaseRouter {
 				return
 			}
 
+			const destination = new URL(event.destination.url)
+
+			// Only update the state when the navigation is handled here.
+			// Otherwise the browser might stay on the page, for instance for a download.
+			if (!this.resolve(destination)) return
+
 			const previousRoute = this.route
 
-			this.resolveAndUpdate(new URL(event.destination.url))
-
-			if (!this.route) return
+			this.resolveAndUpdate(destination)
 
 			const leavingEntry = navigation.currentEntry
 
